@@ -68,7 +68,7 @@ jobs:
 
           # 3. TC icon
           FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-          BG, FG = (17, 24, 39, 255), (255, 176, 32, 255)
+          BG, FG = (5, 10, 24, 255), (59, 130, 246, 255)
           def letters(img, ratio):
               d = ImageDraw.Draw(img)
               w = img.width
@@ -116,6 +116,440 @@ jobs:
           swap(prefs, 'getBoolean("force_vsync", isDevicePowerful)', 'getBoolean("force_vsync", false)')
           swap(prefs, "int targetSide = isDevicePowerful ? 1080 : 720;", "int targetSide = 720;")
           print("Landscape and FPS defaults done")
+          PY
+
+      - name: TC custom UI
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          main = Path("app_pojavlauncher/src/main")
+          res = main / "res"
+
+          def put(path, text):
+              p = res / path
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(text, encoding="utf-8")
+
+          # 1. Colour theme (dark blue)
+          colors = res / "values/colors.xml"
+          t = colors.read_text(encoding="utf-8")
+          for name, value in {
+              "minebutton_color": "#2563EB",
+              "background_app": "#040916",
+              "background_overlay": "#16336B",
+              "background_status_bar": "#07102A",
+              "background_bottom_bar": "#08122A",
+              "secondary_text": "#9DB4DD",
+          }.items():
+              t, n = re.subn(rf'(<color name="{name}">)[^<]*(</color>)', rf'\g<1>{value}\g<2>', t)
+              assert n == 1, "colour missing: " + name
+          colors.write_text(t, encoding="utf-8")
+
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+
+          # 2. Rounded cards and play button
+          def shape(fill, radius="@dimen/_8sdp", stroke="#16336B"):
+              return f'''<shape {A} android:shape="rectangle">
+              <corners android:radius="{radius}"/>
+              <solid android:color="{fill}"/>
+              <stroke android:width="1dp" android:color="{stroke}"/>
+          </shape>'''
+
+          put("drawable/tc_panel.xml", shape("#08122A", "@dimen/_10sdp"))
+          put("drawable/tc_tile.xml", f'''<ripple {A} android:color="#553B82F6">
+              <item>{shape("#0C1A3A").replace(" " + A, "")}</item>
+          </ripple>''')
+          put("drawable/tc_hero.xml", f'''<shape {A} android:shape="rectangle">
+              <corners android:radius="@dimen/_10sdp"/>
+              <gradient android:angle="0" android:startColor="#1E1B4B" android:centerColor="#312E81" android:endColor="#0C1A3A"/>
+          </shape>''')
+
+          def play(top, bottom):
+              return f'''<shape android:shape="rectangle">
+                      <corners android:radius="@dimen/_8sdp"/>
+                      <gradient android:angle="270" android:startColor="{top}" android:endColor="{bottom}"/>
+                  </shape>'''
+
+          put("drawable/mine_button_background.xml", f'''<selector {A}>
+              <item android:state_pressed="true">
+                  {play("#1D4ED8", "#1E3A8A")}
+              </item>
+              <item android:state_enabled="false">
+                  {play("#475569", "#334155")}
+              </item>
+              <item>
+                  {play("#2F80FF", "#1750D6")}
+              </item>
+          </selector>''')
+
+          put("drawable/tc_selected.xml", f'''<shape {A} android:shape="rectangle">
+              <corners android:radius="@dimen/_8sdp"/>
+              <gradient android:angle="0" android:startColor="#2563EB" android:endColor="#123A8F"/>
+          </shape>''')
+
+          # 3. Icons and original banner art
+          def vector(name, path, vw=24, vh=24):
+              put(f"drawable/{name}.xml", f"""<vector {A} android:width="24dp" android:height="24dp"
+              android:viewportWidth="{vw}" android:viewportHeight="{vh}">
+              <path android:fillColor="#FFFFFF" android:pathData="{path}"/>
+          </vector>""")
+
+          vector("tc_ic_home", "M12,3L2,12h3v9h5v-6h4v6h5v-9h3z")
+          vector("tc_ic_cube", "M12,2L21,7L12,12L3,7zM3,9L11,13.5V22L3,17.5zM21,9V17.5L13,22V13.5z")
+          vector("tc_ic_image", "M3,4h18v16H3zM5,6v10l4,-4l3,3l3,-4l4,5V6z")
+          vector("tc_ic_sun", "M12,7a5,5 0,1 0,0.01 0zM11,1h2v4h-2zM11,19h2v4h-2zM1,11h4v2H1zM19,11h4v2h-4z")
+          vector("tc_ic_info", "M11,10h2v8h-2zM11,6h2v2h-2zM2,2h20v2H2zM2,20h20v2H2zM2,4h2v16H2zM20,4h2v16h-2z")
+
+          def art():
+              paths = []
+              def poly(color, pts):
+                  d = "M" + "L".join(f"{x},{y}" for x, y in pts) + "z"
+                  paths.append(f'<path android:fillColor="{color}" android:pathData="{d}"/>')
+              def rect(color, x, y, w, h):
+                  poly(color, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)])
+              for x, y in [(30,18),(72,40),(130,14),(178,34),(226,12),(262,48),(300,22),(352,40),(384,16),(206,62)]:
+                  rect("#8893C5FD", x, y, 3, 3)
+              for color, base, heights in [("#66312E81", 160, [40,56,72,88,72,60,76,100,116,100,84,68,80,96,72,56,44,60,48,36]),
+                                           ("#AA0B1B4D", 160, [20,28,36,28,20,32,44,52,44,36,28,20,32,40,52,64,52,40,32,24])]:
+                  for i, h in enumerate(heights):
+                      rect(color, i * 20, base - h, 20, h)
+              for cx, cy, s in [(300,62,22),(346,90,13),(252,92,9)]:
+                  poly("#FF7DB4FF", [(cx,cy-s),(cx+s,cy-s//2),(cx,cy),(cx-s,cy-s//2)])
+                  poly("#FF2563EB", [(cx-s,cy-s//2),(cx,cy),(cx,cy+s),(cx-s,cy+s//2)])
+                  poly("#FF1E3A8A", [(cx+s,cy-s//2),(cx,cy),(cx,cy+s),(cx+s,cy+s//2)])
+              put("drawable/tc_banner_art.xml", f"""<vector {A} android:width="400dp" android:height="160dp"
+              android:viewportWidth="400" android:viewportHeight="160">
+              {"".join(paths)}
+          </vector>""")
+          art()
+
+          # 4. Dashboard home screen
+          def nav(ident, icon, text, bg="?android:attr/selectableItemBackground"):
+              return f"""
+                      <com.kdt.mcgui.LauncherMenuButton
+                          android:id="@+id/{ident}"
+                          style="@style/LauncherMenuButton"
+                          android:layout_width="match_parent"
+                          android:layout_height="@dimen/_30sdp"
+                          android:layout_marginBottom="@dimen/_2sdp"
+                          android:background="{bg}"
+                          android:drawableStart="@drawable/{icon}"
+                          android:ellipsize="end"
+                          android:maxLines="1"
+                          android:textAllCaps="false"
+                          android:text="{text}"/>"""
+
+          def action(ident, icon, title, sub, margin="@dimen/_5sdp"):
+              return f"""
+                          <LinearLayout
+                              android:id="@+id/{ident}"
+                              android:layout_width="0dp"
+                              android:layout_height="match_parent"
+                              android:layout_weight="1"
+                              android:layout_marginEnd="{margin}"
+                              android:background="@drawable/tc_tile"
+                              android:clickable="true"
+                              android:focusable="true"
+                              android:gravity="center"
+                              android:orientation="vertical">
+                              <ImageView
+                                  android:layout_width="@dimen/_18sdp"
+                                  android:layout_height="@dimen/_18sdp"
+                                  android:contentDescription="@null"
+                                  android:src="@drawable/{icon}"/>
+                              <TextView
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:fontFamily="@font/noto_sans_bold"
+                                  android:text="{title}"
+                                  android:textColor="@color/primary_text"
+                                  android:textSize="@dimen/_10ssp"/>
+                              <TextView
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:text="{sub}"
+                                  android:textColor="@color/secondary_text"
+                                  android:textSize="@dimen/_8ssp"/>
+                          </LinearLayout>"""
+
+          def heading(text):
+              return f"""
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="@dimen/_6sdp"
+                          android:layout_marginBottom="@dimen/_3sdp"
+                          android:fontFamily="@font/noto_sans_bold"
+                          android:text="{text}"
+                          android:textColor="@color/primary_text"
+                          android:textSize="@dimen/_11ssp"/>"""
+
+          navigation = "".join([
+              nav("home_button", "tc_ic_home", "Home", "@drawable/tc_selected"),
+              nav("versions_button", "tc_ic_cube", "Versions"),
+              nav("mods_folder_button", "ic_add_modded", "Mods folder"),
+              nav("resourcepacks_button", "tc_ic_image", "Resource packs"),
+              nav("shaders_button", "tc_ic_sun", "Shaders"),
+              nav("open_files_button", "ic_folder", "Game folder"),
+              nav("settings_nav_button", "ic_menu_settings", "Settings"),
+              nav("custom_control_button", "ic_menu_custom_controls", "Controls"),
+              nav("install_jar_button", "ic_menu_install_jar", "Run .jar"),
+              nav("share_logs_button", "ic_menu_news", "Share logs"),
+              nav("news_button", "ic_menu_news", "Wiki"),
+              nav("discord_button", "ic_discord", "Amethyst Discord"),
+              nav("about_button", "tc_ic_info", "About"),
+          ])
+          actions = "".join([
+              action("forge_button", "ic_add_modded", "Install Forge", "Mod loader"),
+              action("fabric_button", "ic_fabric", "Install Fabric", "Mod loader"),
+              action("modpack_button", "ic_modrinth", "Modpacks", "Browse online"),
+              action("quick_controls_button", "ic_menu_custom_controls", "Controls", "Edit buttons", "0dp"),
+          ])
+
+          put("layout-land/fragment_launcher.xml", f"""<?xml version="1.0" encoding="utf-8"?>
+          <androidx.constraintlayout.widget.ConstraintLayout
+              {A}
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:id="@+id/fragment_menu_main"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/background_app">
+
+              <ScrollView
+                  android:id="@+id/tc_sidebar"
+                  android:layout_width="0dp"
+                  android:layout_height="0dp"
+                  android:background="@color/background_status_bar"
+                  android:padding="@dimen/_5sdp"
+                  app:layout_constraintWidth_percent="0.24"
+                  app:layout_constraintStart_toStartOf="parent"
+                  app:layout_constraintTop_toTopOf="parent"
+                  app:layout_constraintBottom_toBottomOf="parent">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="vertical">
+
+                      <TextView
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginBottom="@dimen/_6sdp"
+                          android:fontFamily="@font/noto_sans_bold"
+                          android:gravity="center"
+                          android:text="TANGU LAUNCHER\\nTC LAUNCHER"
+                          android:textColor="#4C9BFF"
+                          android:textSize="@dimen/_11ssp"/>
+                      {navigation}
+
+                      <TextView
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="@dimen/_6sdp"
+                          android:background="@drawable/tc_tile"
+                          android:gravity="center"
+                          android:padding="@dimen/_5sdp"
+                          android:text="Powered by\\nBLAIDER EXE"
+                          android:textColor="#4C9BFF"
+                          android:textSize="@dimen/_9ssp"/>
+                  </LinearLayout>
+              </ScrollView>
+
+              <ScrollView
+                  android:layout_width="0dp"
+                  android:layout_height="0dp"
+                  android:fillViewport="true"
+                  android:paddingStart="@dimen/_6sdp"
+                  android:paddingEnd="@dimen/_6sdp"
+                  app:layout_constraintStart_toEndOf="@id/tc_sidebar"
+                  app:layout_constraintEnd_toEndOf="parent"
+                  app:layout_constraintTop_toTopOf="parent"
+                  app:layout_constraintBottom_toTopOf="@+id/_background_display_view">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="vertical"
+                      android:paddingTop="@dimen/_6sdp"
+                      android:paddingBottom="@dimen/_6sdp">
+
+                      <FrameLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="@dimen/_88sdp"
+                          android:background="@drawable/tc_hero">
+                          <ImageView
+                              android:layout_width="match_parent"
+                              android:layout_height="match_parent"
+                              android:contentDescription="@null"
+                              android:scaleType="centerCrop"
+                              android:src="@drawable/tc_banner_art"/>
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_gravity="center_vertical"
+                              android:layout_marginStart="@dimen/_14sdp"
+                              android:fontFamily="@font/noto_sans_bold"
+                              android:shadowColor="#CC000000"
+                              android:shadowDy="3"
+                              android:shadowRadius="6"
+                              android:text="TANGU LAUNCHER\\nPlay. Explore. Survive."
+                              android:textColor="@color/primary_text"
+                              android:textSize="@dimen/_18ssp"/>
+                      </FrameLayout>
+                      {heading("Quick actions")}
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="@dimen/_58sdp"
+                          android:orientation="horizontal">{actions}
+                      </LinearLayout>
+                      {heading("System info")}
+                      <TextView
+                          android:id="@+id/tc_info"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:background="@drawable/tc_panel"
+                          android:lineSpacingMultiplier="1.2"
+                          android:padding="@dimen/_8sdp"
+                          android:textColor="@color/secondary_text"
+                          android:textSize="@dimen/_10ssp"/>
+                  </LinearLayout>
+              </ScrollView>
+
+              <View
+                  android:id="@+id/_background_display_view"
+                  android:layout_width="0dp"
+                  android:layout_height="@dimen/_46sdp"
+                  android:background="@color/background_bottom_bar"
+                  app:layout_constraintStart_toEndOf="@id/tc_sidebar"
+                  app:layout_constraintEnd_toEndOf="parent"
+                  app:layout_constraintBottom_toBottomOf="parent"/>
+
+              <com.kdt.mcgui.mcVersionSpinner
+                  android:id="@+id/mc_version_spinner"
+                  android:layout_width="0dp"
+                  android:layout_height="@dimen/_34sdp"
+                  android:layout_marginStart="@dimen/_6sdp"
+                  android:layout_marginEnd="@dimen/_6sdp"
+                  android:background="@drawable/tc_tile"
+                  android:drawableEnd="@drawable/spinner_arrow"
+                  app:drawableEndPadding="@dimen/_1sdp"
+                  app:drawableEndSize="@dimen/_12sdp"
+                  app:drawableStartIntegerScaling="true"
+                  app:drawableStartSize="@dimen/_26sdp"
+                  app:layout_constraintTop_toTopOf="@id/_background_display_view"
+                  app:layout_constraintBottom_toBottomOf="@id/_background_display_view"
+                  app:layout_constraintStart_toEndOf="@id/tc_sidebar"
+                  app:layout_constraintEnd_toStartOf="@+id/edit_profile_button"/>
+
+              <ImageButton
+                  android:id="@+id/edit_profile_button"
+                  android:layout_width="@dimen/_34sdp"
+                  android:layout_height="@dimen/_34sdp"
+                  android:layout_marginEnd="@dimen/_6sdp"
+                  android:background="@drawable/tc_tile"
+                  android:contentDescription="@null"
+                  android:padding="@dimen/_7sdp"
+                  android:scaleType="fitCenter"
+                  android:src="@drawable/ic_edit_profile"
+                  app:layout_constraintTop_toTopOf="@id/mc_version_spinner"
+                  app:layout_constraintBottom_toBottomOf="@id/mc_version_spinner"
+                  app:layout_constraintEnd_toStartOf="@+id/play_button"/>
+
+              <com.kdt.mcgui.MineButton
+                  android:id="@+id/play_button"
+                  android:layout_width="0dp"
+                  android:layout_height="0dp"
+                  android:layout_marginEnd="@dimen/_6sdp"
+                  android:text="@string/main_play"
+                  android:textAllCaps="true"
+                  android:textColor="#FFFFFF"
+                  app:layout_constraintWidth_percent="0.24"
+                  app:layout_constraintTop_toTopOf="@id/mc_version_spinner"
+                  app:layout_constraintBottom_toBottomOf="@id/mc_version_spinner"
+                  app:layout_constraintEnd_toEndOf="parent"/>
+
+          </androidx.constraintlayout.widget.ConstraintLayout>
+          """)
+
+          # 5. Code changes for the new buttons
+          def swap(path, old, new):
+              p = main / "java" / path
+              t = p.read_text(encoding="utf-8")
+              assert t.count(old) == 1, f"not found once in {path}: {old}"
+              p.write_text(t.replace(old, new), encoding="utf-8")
+
+          menu_button = "com/kdt/mcgui/LauncherMenuButton.java"
+          swap(menu_button, "R.dimen._22sdp", "R.dimen._8sdp")
+          swap(menu_button, "R.dimen._30sdp", "R.dimen._16sdp")
+
+          swap("com/kdt/mcgui/mcVersionSpinner.java",
+               "                mPopupWindow.showAsDropDown(",
+               "                mPopupWindow.setWidth(getWidth());\n"
+               "                mPopupWindow.setClippingEnabled(true);\n"
+               "                mPopupWindow.showAsDropDown(")
+
+          fragment = "net/kdt/pojavlaunch/fragments/MainMenuFragment.java"
+          swap(fragment, "import android.content.Intent;\n", "import android.content.Intent;\nimport android.os.Build;\n")
+          anchor = "        mShareLogsButton.setOnClickListener((v) -> shareLog(requireContext()));\n"
+          swap(fragment, anchor, """        bind(view, R.id.versions_button, v -> Tools.swapFragment(requireActivity(),
+                          ProfileTypeSelectFragment.class, ProfileTypeSelectFragment.TAG, null));
+                  bind(view, R.id.forge_button, v -> openOnline(ForgeInstallFragment.class, ForgeInstallFragment.TAG));
+                  bind(view, R.id.fabric_button, v -> openOnline(FabricInstallFragment.class, FabricInstallFragment.TAG));
+                  bind(view, R.id.modpack_button, v -> openOnline(SearchModFragment.class, SearchModFragment.TAG));
+                  bind(view, R.id.quick_controls_button, v -> mCustomControlButton.performClick());
+                  bind(view, R.id.settings_nav_button, v -> requireActivity().findViewById(R.id.setting_button).performClick());
+                  bind(view, R.id.mods_folder_button, v -> openGameFolder("mods"));
+                  bind(view, R.id.resourcepacks_button, v -> openGameFolder("resourcepacks"));
+                  bind(view, R.id.shaders_button, v -> openGameFolder("shaderpacks"));
+                  bind(view, R.id.about_button, v -> new AlertDialog.Builder(requireContext())
+                          .setTitle("TANGU LAUNCHER")
+                          .setMessage("TC LAUNCHER by BLAIDER EXE\\n\\nBased on Amethyst and PojavLauncher. "
+                                  + "License: GNU LGPLv3.\\nSource: github.com/BLAIDER-EXE/TANGU-LAUNCHER")
+                          .setPositiveButton(android.R.string.ok, null)
+                          .show());
+
+          """ + anchor)
+
+          swap(fragment, "    private File getCurrentProfileDirectory() {", """    private void bind(View root, int id, View.OnClickListener listener) {
+                  View target = root.findViewById(id);
+                  if (target != null) target.setOnClickListener(listener);
+              }
+
+              private void openOnline(Class<? extends Fragment> fragmentClass, String tag) {
+                  if (!hasOnlineProfile()) hasNoOnlineProfileDialog(requireActivity());
+                  else Tools.swapFragment(requireActivity(), fragmentClass, tag, null);
+              }
+
+              private void openGameFolder(String name) {
+                  if (Tools.isDemoProfile(requireContext()) || !hasOnlineProfile()) {
+                      hasNoOnlineProfileDialog(requireActivity());
+                      return;
+                  }
+                  File folder = new File(getCurrentProfileDirectory(), name);
+                  if (!folder.isDirectory() && !folder.mkdirs()) {
+                      Toast.makeText(requireContext(), "Cannot open " + name, Toast.LENGTH_LONG).show();
+                      return;
+                  }
+                  openPath(requireContext(), folder, false);
+              }
+
+              private void showDeviceInfo() {
+                  View root = getView();
+                  if (root == null) return;
+                  android.widget.TextView info = root.findViewById(R.id.tc_info);
+                  if (info == null) return;
+                  info.setText("Phone RAM : " + Tools.getTotalDeviceMemory(requireContext()) + " MB\\n"
+                          + "Game RAM : " + LauncherPreferences.PREF_RAM_ALLOCATION + " MB\\n"
+                          + "Android " + Build.VERSION.RELEASE + "  |  CPU cores : "
+                          + Runtime.getRuntime().availableProcessors());
+              }
+
+              private File getCurrentProfileDirectory() {""")
+
+          swap(fragment, "        mVersionSpinner.reloadProfiles();\n", "        mVersionSpinner.reloadProfiles();\n        showDeviceInfo();\n")
+          print("Dashboard UI done")
           PY
 
       - name: Build APK
