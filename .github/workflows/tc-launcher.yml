@@ -6,6 +6,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    env:
+      CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -88,6 +90,32 @@ jobs:
                   letters(img, 0.44)
               img.resize(size, Image.LANCZOS).save(f, lossless=True)
           print("Rebrand done")
+          PY
+
+      - name: Landscape and FPS defaults
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def swap(path, old, new):
+              p = Path(path)
+              t = p.read_text(encoding="utf-8")
+              assert t.count(old) == 1, f"not found once in {path}: {old}"
+              p.write_text(t.replace(old, new), encoding="utf-8")
+
+          main = "app_pojavlauncher/src/main/"
+          # Launcher screens always in landscape
+          for name in (".TestStorageActivity", ".LauncherActivity"):
+              swap(main + "AndroidManifest.xml",
+                   f'android:name="{name}"',
+                   f'android:name="{name}"\n            android:screenOrientation="sensorLandscape"')
+
+          # Defaults that favour frame rate (can still be changed in Settings)
+          prefs = main + "java/net/kdt/pojavlaunch/prefs/LauncherPreferences.java"
+          swap(prefs, 'getBoolean("sustainedPerformance", isDevicePowerful)', 'getBoolean("sustainedPerformance", false)')
+          swap(prefs, 'getBoolean("force_vsync", isDevicePowerful)', 'getBoolean("force_vsync", false)')
+          swap(prefs, "int targetSide = isDevicePowerful ? 1080 : 720;", "int targetSide = 720;")
+          print("Landscape and FPS defaults done")
           PY
 
       - name: Build APK
